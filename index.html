@@ -63,12 +63,12 @@
         <div class="form-group">
           <label>או העלי תמונה / צילום מסך</label>
           <label for="recipe-image" class="file-upload-btn">
-            <span id="image-label-text">📷 בחרי תמונה או צילום מסך</span>
-            <input type="file" id="recipe-image" accept="image/*" hidden />
+            <span id="image-label-text">📷 בחרי תמונה או כמה צילומי מסך</span>
+            <input type="file" id="recipe-image" accept="image/*" multiple hidden />
           </label>
           <div id="image-preview-container" class="image-preview hidden">
-            <img id="image-preview" src="" alt="תצוגה מקדימה" />
-            <button type="button" id="remove-image-btn" class="btn-icon-danger">✕</button>
+            <div id="image-previews" class="thumbs"></div>
+            <button type="button" id="remove-image-btn" class="btn-outline-danger">הסרת כל התמונות</button>
           </div>
         </div>
 
@@ -133,7 +133,8 @@
     <div class="modal-sheet">
       <div class="modal-header">
         <button type="button" id="close-modal-btn" class="btn-close">✕ סגור</button>
-        <div class="modal-actions">
+        <div class="modal-actions" id="modal-header-actions">
+          <button type="button" id="modal-edit-btn" class="btn-secondary">✏️ עריכה</button>
           <button type="button" id="modal-add-shopping-btn" class="btn-primary-sm">🛒 הוסף לרשימת קניות</button>
           <button type="button" id="modal-delete-btn" class="btn-icon-danger" title="מחיקת מתכון">🗑️</button>
         </div>
@@ -172,4 +173,5 @@
   <script src="app.js"></script>
 </body>
 </html>
+
 
