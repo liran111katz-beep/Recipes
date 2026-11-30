@@ -601,3 +601,12 @@ button:active {
 .edit-actions button { flex: 1; }
 #edit-add-ing, #edit-add-step { margin-top: 4px; }
 .modal-body input[type="text"], .modal-body input[type="url"], .modal-body textarea { width: 100%; box-sizing: border-box; }
+.edit-top-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--surface); padding: 8px 0; }
+.edit-top-bar .modal-recipe-title { margin: 0; }
+.category-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.chip { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 6px 14px; font-family: inherit; font-size: 0.9rem; cursor: pointer; }
+.chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+.chip-add { background: var(--primary-light); color: var(--primary-dark); border-color: #fed7aa; }
+.cat-checks { display: flex; flex-wrap: wrap; gap: 8px; }
+.cat-check { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; font-size: 0.9rem; cursor: pointer; }
+.cat-check input { width: auto; margin: 0; }
