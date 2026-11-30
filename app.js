@@ -2,7 +2,8 @@
 const STORAGE_KEYS = {
   API_KEY: 'my_recipes_gemini_key',
   RECIPES: 'my_recipes_list',
-  SHOPPING: 'my_recipes_shopping'
+  SHOPPING: 'my_recipes_shopping',
+  CATEGORIES: 'my_recipes_categories'
 };
 
 // מצב האפליקציה
@@ -10,6 +11,8 @@ let recipes = JSON.parse(localStorage.getItem(STORAGE_KEYS.RECIPES) || '[]');
 let shoppingState = JSON.parse(localStorage.getItem(STORAGE_KEYS.SHOPPING) || '{"recipeIds": [], "checked": {}}');
 let selectedImages = []; // { base64, mime, dataUrl }
 let activeModalRecipeId = null;
+let categories = JSON.parse(localStorage.getItem(STORAGE_KEYS.CATEGORIES) || '["בוקר","צהריים","ערב","נשנושים","קינוחים","Thanksgiving"]');
+let activeCategory = ''; // ריק = הכל
 
 // אתחול
 document.addEventListener('DOMContentLoaded', () => {
@@ -72,6 +75,7 @@ function initSettings() {
       version: 1,
       exportedAt: new Date().toISOString(),
       recipes,
+      categories,
       shoppingState
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -94,6 +98,8 @@ function initSettings() {
         if (!Array.isArray(data.recipes)) throw new Error('קובץ לא תקין');
         recipes = data.recipes;
         if (data.shoppingState) shoppingState = data.shoppingState;
+        if (Array.isArray(data.categories)) categories = data.categories;
+        activeCategory = '';
         saveAllData();
         renderRecipesList();
         renderShoppingList();
@@ -110,6 +116,7 @@ function initSettings() {
 function saveAllData() {
   localStorage.setItem(STORAGE_KEYS.RECIPES, JSON.stringify(recipes));
   localStorage.setItem(STORAGE_KEYS.SHOPPING, JSON.stringify(shoppingState));
+  localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(categories));
 }
 
 // ================= הוספת מתכון + Gemini API =================
@@ -237,6 +244,7 @@ async function handleExtractRecipe() {
       sourceUrl: url || '',
       ingredients: Array.isArray(recipeData.ingredients) ? recipeData.ingredients : [],
       steps: Array.isArray(recipeData.steps) ? recipeData.steps : [],
+      categories: getCheckedCategories('recipe-category'),
       createdAt: new Date().toISOString()
     };
 
@@ -364,7 +372,9 @@ function renderRecipesList(query = '') {
   const emptyEl = document.getElementById('empty-recipes');
   const q = query.trim().toLowerCase();
 
+  renderCategoryUI();
   const filtered = recipes.filter(r => {
+    if (activeCategory && !(r.categories || []).includes(activeCategory)) return false;
     if (!q) return true;
     const inTitle = r.title.toLowerCase().includes(q);
     const inIng = r.ingredients.some(i => i.name.toLowerCase().includes(q));
@@ -386,11 +396,72 @@ function renderRecipesList(query = '') {
       <div class="recipe-card-meta">
         <span>🥗 ${recipe.ingredients.length} מצרכים</span>
         <span>📝 ${recipe.steps.length} שלבים</span>
+        ${(recipe.categories || []).length ? `<span>🏷️ ${recipe.categories.map(escapeHtml).join(', ')}</span>` : ''}
       </div>
     `;
     card.addEventListener('click', () => openRecipeModal(recipe.id));
     listEl.appendChild(card);
   });
+}
+
+// ================= קטגוריות =================
+function categoryChecksHtml(selected) {
+  return categories.map(c =>
+    `<label class="cat-check"><input type="checkbox" value="${escapeHtml(c)}"${(selected || []).includes(c) ? ' checked' : ''} /> ${escapeHtml(c)}</label>`
+  ).join('');
+}
+
+function getCheckedCategories(containerId) {
+  return Array.from(document.querySelectorAll(`#${containerId} input:checked`)).map(i => i.value);
+}
+
+function renderCategoryUI() {
+  if (activeCategory && !categories.includes(activeCategory)) activeCategory = '';
+  const bar = document.getElementById('category-bar');
+  bar.innerHTML = '';
+  const addChip = (label, cls, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip' + (cls ? ' ' + cls : '');
+    b.textContent = label;
+    b.addEventListener('click', onClick);
+    bar.appendChild(b);
+  };
+  const rerender = () => renderRecipesList(document.getElementById('search-input').value);
+  addChip('הכל', activeCategory === '' ? 'active' : '', () => { activeCategory = ''; rerender(); });
+  categories.forEach(c => addChip(c, activeCategory === c ? 'active' : '', () => { activeCategory = c; rerender(); }));
+  addChip('➕ קטגוריה', 'chip-add', () => {
+    const name = (prompt('שם הקטגוריה החדשה:') || '').trim();
+    if (!name) return;
+    if (categories.includes(name)) { alert('קטגוריה בשם הזה כבר קיימת.'); return; }
+    categories.push(name);
+    saveAllData();
+    rerender();
+  });
+  if (activeCategory) {
+    addChip('✏️ שינוי שם', 'chip-add', () => {
+      const name = (prompt('שם חדש לקטגוריה:', activeCategory) || '').trim();
+      if (!name || name === activeCategory) return;
+      if (categories.includes(name)) { alert('קטגוריה בשם הזה כבר קיימת.'); return; }
+      const old = activeCategory;
+      categories = categories.map(c => c === old ? name : c);
+      recipes.forEach(r => { if (r.categories) r.categories = r.categories.map(c => c === old ? name : c); });
+      activeCategory = name;
+      saveAllData();
+      rerender();
+    });
+    addChip('🗑️ מחיקה', 'chip-add', () => {
+      if (!confirm(`למחוק את הקטגוריה "${activeCategory}"? המתכונים לא יימחקו, הם יחזרו ללא קטגוריה.`)) return;
+      const old = activeCategory;
+      categories = categories.filter(c => c !== old);
+      recipes.forEach(r => { if (r.categories) r.categories = r.categories.filter(c => c !== old); });
+      activeCategory = '';
+      saveAllData();
+      rerender();
+    });
+  }
+  const sel = document.getElementById('recipe-category');
+  sel.innerHTML = categoryChecksHtml(getCheckedCategories('recipe-category'));
 }
 
 function initModal() {
@@ -494,7 +565,10 @@ function openEditForm(recipeId) {
   document.getElementById('modal-header-actions').classList.add('hidden');
   const body = document.getElementById('modal-body');
   body.innerHTML = `
-    <h2 class="modal-recipe-title">עריכת מתכון</h2>
+    <div class="edit-top-bar">
+      <h2 class="modal-recipe-title">עריכת מתכון</h2>
+      <button type="button" id="edit-save-top" class="btn-primary">שמירה</button>
+    </div>
     <div class="form-group">
       <label for="edit-title">שם המתכון</label>
       <input type="text" id="edit-title" value="${escapeHtml(recipe.title)}" />
@@ -502,6 +576,10 @@ function openEditForm(recipeId) {
     <div class="form-group">
       <label for="edit-source">קישור למקור (אופציונלי)</label>
       <input type="url" id="edit-source" dir="ltr" value="${escapeHtml(recipe.sourceUrl)}" />
+    </div>
+    <div class="form-group">
+      <label>קטגוריות</label>
+      <div id="edit-category" class="cat-checks">${categoryChecksHtml(recipe.categories)}</div>
     </div>
     <h3 class="recipe-section-title">מצרכים</h3>
     <div id="edit-ingredients">${recipe.ingredients.map(ingredientRowHtml).join('')}</div>
@@ -534,6 +612,7 @@ function openEditForm(recipeId) {
   });
   document.getElementById('edit-cancel').addEventListener('click', () => openRecipeModal(recipeId));
   document.getElementById('edit-save').addEventListener('click', () => saveEditedRecipe(recipeId));
+  document.getElementById('edit-save-top').addEventListener('click', () => saveEditedRecipe(recipeId));
 }
 
 function saveEditedRecipe(recipeId) {
@@ -567,6 +646,7 @@ function saveEditedRecipe(recipeId) {
 
   recipe.title = title;
   recipe.sourceUrl = document.getElementById('edit-source').value.trim();
+  recipe.categories = getCheckedCategories('edit-category');
   recipe.ingredients = ingredients;
   recipe.steps = steps;
 
