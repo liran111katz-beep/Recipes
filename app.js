@@ -233,7 +233,7 @@ async function handleExtractRecipe() {
 }
 
 async function callGeminiExtract({ apiKey, url, text, imageBase64, imageMime }) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const systemPrompt = `אתה עוזר קולינרי מומחה. תפקידך לחלץ מתכון מהקלט שסופק (קישור אינטרנט, טקסט חופשי או תמונה/צילום מסך) ולהחזיר אך ורק אובייקט JSON תקין בעברית, ללא טקסט מקדים וללא בלוקים של markdown.
 
