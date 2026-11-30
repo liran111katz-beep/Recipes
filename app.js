@@ -8,8 +8,7 @@ const STORAGE_KEYS = {
 // מצב האפליקציה
 let recipes = JSON.parse(localStorage.getItem(STORAGE_KEYS.RECIPES) || '[]');
 let shoppingState = JSON.parse(localStorage.getItem(STORAGE_KEYS.SHOPPING) || '{"recipeIds": [], "checked": {}}');
-let selectedImageBase64 = null;
-let selectedImageMime = null;
+let selectedImages = []; // { base64, mime, dataUrl }
 let activeModalRecipeId = null;
 
 // אתחול
@@ -116,35 +115,65 @@ function saveAllData() {
 // ================= הוספת מתכון + Gemini API =================
 function initAddRecipe() {
   const imageInput = document.getElementById('recipe-image');
-  const previewContainer = document.getElementById('image-preview-container');
-  const previewImg = document.getElementById('image-preview');
-  const labelText = document.getElementById('image-label-text');
 
   imageInput.addEventListener('change', (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const dataUrl = ev.target.result;
-      selectedImageBase64 = dataUrl.split(',')[1];
-      selectedImageMime = file.type || 'image/jpeg';
-      previewImg.src = dataUrl;
-      previewContainer.classList.remove('hidden');
-      labelText.textContent = '✓ תמונה נבחרה (לחצי להחלפה)';
-    };
-    reader.readAsDataURL(file);
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    Promise.all(files.map(readImageFile)).then(list => {
+      selectedImages = selectedImages.concat(list);
+      renderImagePreviews();
+    });
+    e.target.value = '';
   });
 
   document.getElementById('remove-image-btn').addEventListener('click', clearImageSelection);
   document.getElementById('extract-btn').addEventListener('click', handleExtractRecipe);
 }
 
+function readImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = ev.target.result;
+      resolve({
+        base64: dataUrl.split(',')[1],
+        mime: file.type || 'image/jpeg',
+        dataUrl
+      });
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function renderImagePreviews() {
+  const container = document.getElementById('image-preview-container');
+  const list = document.getElementById('image-previews');
+  const labelText = document.getElementById('image-label-text');
+  list.innerHTML = '';
+  if (selectedImages.length === 0) {
+    container.classList.add('hidden');
+    labelText.textContent = '📷 בחרי תמונה או כמה צילומי מסך';
+    return;
+  }
+  selectedImages.forEach((img, idx) => {
+    const item = document.createElement('div');
+    item.className = 'thumb';
+    item.innerHTML = `<img src="${img.dataUrl}" alt="תמונה ${idx + 1}" /><button type="button" class="thumb-remove" title="הסרה">✕</button>`;
+    item.querySelector('button').addEventListener('click', () => {
+      selectedImages.splice(idx, 1);
+      renderImagePreviews();
+    });
+    list.appendChild(item);
+  });
+  container.classList.remove('hidden');
+  labelText.textContent = `✓ ${selectedImages.length} תמונות נבחרו (לחצי להוספה)`;
+}
+
 function clearImageSelection() {
-  selectedImageBase64 = null;
-  selectedImageMime = null;
+  selectedImages = [];
   document.getElementById('recipe-image').value = '';
-  document.getElementById('image-preview-container').classList.add('hidden');
-  document.getElementById('image-label-text').textContent = '📷 בחרי תמונה או צילום מסך';
+  renderImagePreviews();
 }
 
 function showAddAlert(message, type = 'error') {
@@ -169,14 +198,14 @@ async function handleExtractRecipe() {
   const url = document.getElementById('recipe-url').value.trim();
   const text = document.getElementById('recipe-text').value.trim();
 
-  if (!url && !text && !selectedImageBase64) {
+  if (!url && !text && selectedImages.length === 0) {
     showAddAlert('הדביקי קישור, טקסט של מתכון או בחרי צילום מסך.', 'error');
     return;
   }
 
   // בדיקה מוקדמת אם הוזן רק קישור לאינסטגרם/טיקטוק בלי טקסט או תמונה
   const isSocialUrl = /instagram\.com|tiktok\.com|vm\.tiktok\.com/i.test(url);
-  if (isSocialUrl && !text && !selectedImageBase64) {
+  if (isSocialUrl && !text && selectedImages.length === 0) {
     showAddAlert(
       'קישורים מאינסטגרם וטיקטוק חסומים לרוב לגישה אוטומטית. הדביקי בבקשה את טקסט הפוסט בתיבת הטקסט למעלה או העלי צילום מסך של המתכון, ונמשיך משם!',
       'warning'
@@ -191,8 +220,7 @@ async function handleExtractRecipe() {
       apiKey,
       url,
       text,
-      imageBase64: selectedImageBase64,
-      imageMime: selectedImageMime
+      images: selectedImages
     });
 
     if (recipeData.blocked) {
@@ -232,7 +260,7 @@ async function handleExtractRecipe() {
   }
 }
 
-async function callGeminiExtract({ apiKey, url, text, imageBase64, imageMime }) {
+async function callGeminiExtract({ apiKey, url, text, images = [] }) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const systemPrompt = `אתה עוזר קולינרי מומחה. תפקידך לחלץ מתכון מהקלט שסופק (קישור אינטרנט, טקסט חופשי או תמונה/צילום מסך) ולהחזיר אך ורק אובייקט JSON תקין בעברית, ללא טקסט מקדים וללא בלוקים של markdown.
@@ -261,18 +289,19 @@ async function callGeminiExtract({ apiKey, url, text, imageBase64, imageMime }) 
   let userInstruction = 'חלץ את המתכון מהמקורות הבאים:\n';
   if (url) userInstruction += `קישור למתכון: ${url}\n`;
   if (text) userInstruction += `טקסט מצורף:\n${text}\n`;
-  if (imageBase64) userInstruction += `מצורפת תמונה / צילום מסך של המתכון.\n`;
+  if (images.length === 1) userInstruction += `מצורפת תמונה / צילום מסך של המתכון.\n`;
+  if (images.length > 1) userInstruction += `מצורפות ${images.length} תמונות / צילומי מסך שכולם חלקים מאותו מתכון. אחד אותם למתכון אחד.\n`;
 
   parts.push({ text: userInstruction });
 
-  if (imageBase64) {
+  images.forEach(img => {
     parts.push({
       inline_data: {
-        mime_type: imageMime,
-        data: imageBase64
+        mime_type: img.mime,
+        data: img.base64
       }
     });
-  }
+  });
 
   const body = {
     system_instruction: { parts: [{ text: systemPrompt }] },
@@ -309,7 +338,7 @@ async function callGeminiExtract({ apiKey, url, text, imageBase64, imageMime }) 
     return JSON.parse(cleanedJson);
   } catch (e) {
     // אם המודל החזיר הסבר טקסטואלי שהוא לא מצליח לקרוא את הקישור
-    if (url && !text && !imageBase64) {
+    if (url && !text && images.length === 0) {
       return {
         blocked: true,
         reason: 'לא הצלחתי לקרוא את תוכן הקישור. הדביקי בבקשה את טקסט הפוסט או העלי צילום מסך.'
@@ -379,6 +408,10 @@ function initModal() {
     closeRecipeModal();
   });
 
+  document.getElementById('modal-edit-btn').addEventListener('click', () => {
+    if (activeModalRecipeId) openEditForm(activeModalRecipeId);
+  });
+
   document.getElementById('modal-add-shopping-btn').addEventListener('click', () => {
     if (!activeModalRecipeId) return;
     if (!shoppingState.recipeIds.includes(activeModalRecipeId)) {
@@ -395,6 +428,7 @@ function initModal() {
 }
 
 function openRecipeModal(recipeId) {
+  document.getElementById('modal-header-actions').classList.remove('hidden');
   const recipe = recipes.find(r => r.id === recipeId);
   if (!recipe) return;
   activeModalRecipeId = recipeId;
@@ -431,6 +465,115 @@ function openRecipeModal(recipeId) {
   `;
 
   document.getElementById('recipe-modal').classList.remove('hidden');
+}
+
+// ================= עריכת מתכון =================
+function ingredientRowHtml(ing) {
+  return `
+    <div class="edit-ing-row">
+      <input type="text" class="ei-name" placeholder="מצרך" value="${escapeHtml(ing.name)}" />
+      <input type="text" inputmode="decimal" class="ei-amount" placeholder="כמות" dir="ltr" value="${escapeHtml(ing.amount === 0 || ing.amount ? ing.amount : '')}" />
+      <input type="text" class="ei-unit" placeholder="יחידה" value="${escapeHtml(ing.unit)}" />
+      <input type="text" class="ei-notes" placeholder="הערה" value="${escapeHtml(ing.notes)}" />
+      <button type="button" class="btn-icon-danger ei-del" title="מחיקה">✕</button>
+    </div>`;
+}
+
+function stepRowHtml(step) {
+  return `
+    <div class="edit-step-row">
+      <textarea class="es-text" rows="3">${escapeHtml(step)}</textarea>
+      <button type="button" class="btn-icon-danger es-del" title="מחיקה">✕</button>
+    </div>`;
+}
+
+function openEditForm(recipeId) {
+  const recipe = recipes.find(r => r.id === recipeId);
+  if (!recipe) return;
+
+  document.getElementById('modal-header-actions').classList.add('hidden');
+  const body = document.getElementById('modal-body');
+  body.innerHTML = `
+    <h2 class="modal-recipe-title">עריכת מתכון</h2>
+    <div class="form-group">
+      <label for="edit-title">שם המתכון</label>
+      <input type="text" id="edit-title" value="${escapeHtml(recipe.title)}" />
+    </div>
+    <div class="form-group">
+      <label for="edit-source">קישור למקור (אופציונלי)</label>
+      <input type="url" id="edit-source" dir="ltr" value="${escapeHtml(recipe.sourceUrl)}" />
+    </div>
+    <h3 class="recipe-section-title">מצרכים</h3>
+    <div id="edit-ingredients">${recipe.ingredients.map(ingredientRowHtml).join('')}</div>
+    <button type="button" id="edit-add-ing" class="btn-secondary">➕ הוספת מצרך</button>
+    <h3 class="recipe-section-title">אופן ההכנה</h3>
+    <div id="edit-steps">${recipe.steps.map(stepRowHtml).join('')}</div>
+    <button type="button" id="edit-add-step" class="btn-secondary">➕ הוספת שלב</button>
+    <div id="edit-alert" class="alert error hidden"></div>
+    <div class="edit-actions">
+      <button type="button" id="edit-save" class="btn-primary">שמירה</button>
+      <button type="button" id="edit-cancel" class="btn-secondary">ביטול</button>
+    </div>
+  `;
+  body.scrollTop = 0;
+
+  const ingBox = document.getElementById('edit-ingredients');
+  const stepBox = document.getElementById('edit-steps');
+
+  // מחיקת שורה (האזנה אחת על המכל)
+  body.addEventListener('click', (e) => {
+    const del = e.target.closest('.ei-del, .es-del');
+    if (del) del.parentElement.remove();
+  });
+
+  document.getElementById('edit-add-ing').addEventListener('click', () => {
+    ingBox.insertAdjacentHTML('beforeend', ingredientRowHtml({ name: '', amount: '', unit: '', notes: '' }));
+  });
+  document.getElementById('edit-add-step').addEventListener('click', () => {
+    stepBox.insertAdjacentHTML('beforeend', stepRowHtml(''));
+  });
+  document.getElementById('edit-cancel').addEventListener('click', () => openRecipeModal(recipeId));
+  document.getElementById('edit-save').addEventListener('click', () => saveEditedRecipe(recipeId));
+}
+
+function saveEditedRecipe(recipeId) {
+  const recipe = recipes.find(r => r.id === recipeId);
+  if (!recipe) return;
+
+  const title = document.getElementById('edit-title').value.trim();
+  if (!title) {
+    const al = document.getElementById('edit-alert');
+    al.textContent = 'חסר שם למתכון.';
+    al.classList.remove('hidden');
+    return;
+  }
+
+  const ingredients = Array.from(document.querySelectorAll('#edit-ingredients .edit-ing-row'))
+    .map(row => {
+      const rawAmount = row.querySelector('.ei-amount').value.trim().replace(',', '.');
+      const num = parseFloat(rawAmount);
+      return {
+        name: row.querySelector('.ei-name').value.trim(),
+        amount: isNaN(num) ? 0 : num,
+        unit: row.querySelector('.ei-unit').value.trim(),
+        notes: row.querySelector('.ei-notes').value.trim()
+      };
+    })
+    .filter(i => i.name);
+
+  const steps = Array.from(document.querySelectorAll('#edit-steps .es-text'))
+    .map(t => t.value.trim())
+    .filter(Boolean);
+
+  recipe.title = title;
+  recipe.sourceUrl = document.getElementById('edit-source').value.trim();
+  recipe.ingredients = ingredients;
+  recipe.steps = steps;
+
+  saveAllData();
+  renderRecipesList(document.getElementById('search-input').value);
+  renderShoppingList();
+  openRecipeModal(recipeId);
 }
 
 function closeRecipeModal() {
@@ -574,4 +717,5 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
+
 
