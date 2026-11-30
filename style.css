@@ -576,3 +576,28 @@ button:active {
   to { transform: rotate(360deg); }
 }
 
+
+
+
+/* ===== כמה תמונות ===== */
+.thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.thumb { position: relative; width: 84px; height: 84px; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; border: 1px solid #e5e7eb; }
+.thumb-remove {
+  position: absolute; top: -6px; left: -6px; width: 24px; height: 24px; padding: 0;
+  border-radius: 50%; background: #ef4444; color: #fff; font-size: 12px; line-height: 24px;
+}
+
+/* ===== עריכת מתכון ===== */
+.edit-ing-row {
+  display: grid; grid-template-columns: 1fr 70px 80px; gap: 6px; margin-bottom: 10px;
+  padding-bottom: 10px; border-bottom: 1px solid #f3f4f6; align-items: center;
+}
+.edit-ing-row .ei-notes { grid-column: 1 / 3; }
+.edit-ing-row .ei-del { grid-column: 3; justify-self: end; }
+.edit-step-row { display: flex; gap: 6px; margin-bottom: 10px; align-items: flex-start; }
+.edit-step-row textarea { flex: 1; }
+.edit-actions { display: flex; gap: 10px; margin-top: 18px; }
+.edit-actions button { flex: 1; }
+#edit-add-ing, #edit-add-step { margin-top: 4px; }
+.modal-body input[type="text"], .modal-body input[type="url"], .modal-body textarea { width: 100%; box-sizing: border-box; }
