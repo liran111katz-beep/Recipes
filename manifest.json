@@ -1,0 +1,20 @@
+{
+  "name": "המתכונים שלי",
+  "short_name": "מתכונים",
+  "description": "אפליקציית מתכונים ורשימת קניות אישית",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#f97316",
+  "dir": "rtl",
+  "lang": "he",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
+
