@@ -36,6 +36,7 @@
         <span class="search-icon">🔍</span>
         <input type="search" id="search-input" placeholder="חיפוש לפי שם מתכון או מצרך..." />
       </div>
+      <div id="category-bar" class="category-bar"></div>
       <div id="recipes-list" class="recipes-grid"></div>
       <div id="empty-recipes" class="empty-state hidden">
         <div class="empty-emoji">🍳</div>
@@ -70,6 +71,11 @@
             <div id="image-previews" class="thumbs"></div>
             <button type="button" id="remove-image-btn" class="btn-outline-danger">הסרת כל התמונות</button>
           </div>
+        </div>
+
+        <div class="form-group">
+          <label>קטגוריות (אופציונלי, אפשר כמה)</label>
+          <div id="recipe-category" class="cat-checks"></div>
         </div>
 
         <div id="add-alert" class="alert hidden"></div>
