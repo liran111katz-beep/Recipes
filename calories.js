@@ -161,7 +161,37 @@
     return null;
   }
 
-  // מחזיר גרם, או null אם אי אפשר לחשב
+  var UNITLIKE = { '': 1, 'יחידות': 1, 'יחידה': 1, 'יח': 1, 'שן': 1, 'שיני': 1, 'פרוסה': 1, 'פרוסות': 1 };
+  var TINY = { 'קורט': 1, 'מעט': 1, 'לפי הטעם': 1, 'צמצום': 1 };
+
+  // ברירות מחדל כשחסרה כמות או שהיחידה לא ברורה.
+  // u = גרם ליחידה אחת; ps = גרם למנה (כשאין כמות); t = גרם כולל (כשאין כמות)
+  // [תבנית שם, {u, ps, t}]
+  var DEF = [
+    [/מיץ לימון/, { u: 30, t: 15 }],
+    [/שמן|חמאה|מרגרינה/, { u: 14, t: 14 }],
+    [/שום/, { u: 5, t: 10 }],
+    [/בצל ירוק|בצלצל/, { u: 15, t: 30 }],
+    [/פלפל שחור|פפריקה|כמון|כורכום|קינמון|אורגנו|בזיליקום|תימין|רוזמרין|עשבי תיבול|אבקת אפייה|סודה/, { u: 2, t: 2 }],
+    [/פטרוזיליה|כוסברה|שמיר|נענע|עירית/, { u: 10, t: 10 }],
+    [/^מלח|מלח /, { u: 0, t: 0 }],
+    [/^מים/, { u: 0, t: 0 }],
+    [/פסטה|ספגטי|פנה|פוסילי|אטריות|מקרוני|לזניה|אורז|קוסקוס|בורגול|פתיתים|קינואה/, { ps: 85 }],
+    [/סלמון|דג|דניס|בורי|טונה|שרימפס|עוף|חזה|שוק|פרגית|בשר|בקר|סטייק|אנטריקוט|טופו/, { u: 180, ps: 150 }],
+    [/פטה|בולגרית|גבינ|מוצרלה|חלומי|צדר|צ.דר|פרמזן|ריקוטה/, { u: 100, t: 50 }],
+    [/שוקולד/, { u: 100, t: 40 }],
+    [/ברוקולי|כרובית|פטריות|שמפיניון|תרד|חסה|כרוב|דלעת|סלק|קישוא|חציל|גזר|פלפל|עגבני|מלפפון|בצל/, { u: 150, t: 150 }],
+    [/תותים|תות|אוכמניות|פטל/, { u: 100, t: 100 }],
+    [/קמח|סוכר|עמילן|קורנפלור|שקדים|אגוז|בוטנים|טחינה|דבש|מייפל|סילאן|פירורי|שיבולת/, { u: 30, t: 30 }]
+  ];
+  var FALLBACK = { u: 50, t: 30 };
+
+  function defFor(name) {
+    var n = norm(name);
+    for (var i = 0; i < DEF.length; i++) if (DEF[i][0].test(n)) return DEF[i][1];
+    return FALLBACK;
+  }
+
   function toGrams(amount, unit, info) {
     var a = Number(amount) || 0;
     var u = norm(unit);
@@ -172,33 +202,50 @@
     else if (u === 'ליטר' || u === 'ל') ml = a * 1000;
     else if (ML[u]) ml = a * ML[u];
     if (ml !== null) return info.d ? ml * info.d : null;
-    if (u === '' || u === 'יחידות' || u === 'יחידה' || u === 'יח' || u === 'שן' || u === 'שיני') return info.u ? a * info.u : null;
+    if (UNITLIKE[u]) return info.u ? a * info.u : null;
     return null;
   }
 
   function estimate(recipe) {
     var custom = loadCustom();
-    var res = { total: 0, items: [], unmatched: [], noAmount: [], lactose: [], lowLactose: [], counted: 0, count: 0 };
+    var fix = recipe.kcalFix || {};
+    var servingsAssumed = !(Number(recipe.servings) > 0);
+    var servings = servingsAssumed ? 4 : Number(recipe.servings);
+    var res = { total: 0, items: [], assumed: [], unknown: [], lactose: [], lowLactose: [], count: 0, servings: servings, servingsAssumed: servingsAssumed };
     (recipe.ingredients || []).forEach(function (ing) {
       res.count++;
       var amount = Number(ing.amount) || 0;
       var info = lookup(ing.name, custom);
-      if (!info) { res.unmatched.push({ ing: ing, key: norm(ing.name), reason: 'name' }); return; }
+      if (!info) { res.unknown.push(ing.name); return; }
       if (info.lac === 1) res.lactose.push(ing.name);
       if (info.lac === 2) res.lowLactose.push(ing.name);
-      if (amount <= 0) {
-        if (info.kcal100 === 0) { res.counted++; return; }
-        res.noAmount.push(ing.name); return;
-      }
-      var kcal;
-      if (info.custom && info.perUnit) { kcal = amount * info.kcal100; }
-      else {
+      var key = norm(ing.name);
+      var u = norm(ing.unit);
+      var kcal = null, note = '';
+      if (info.custom && info.perUnit && amount > 0) {
+        kcal = amount * info.kcal100;
+      } else if (amount > 0 && !TINY[u]) {
         var g = toGrams(amount, ing.unit, info);
-        if (g === null) { res.unmatched.push({ ing: ing, key: norm(ing.name), reason: 'unit' }); return; }
-        kcal = g * info.kcal100 / 100;
+        if (g !== null) { kcal = g * info.kcal100 / 100; }
+        else {
+          var d = defFor(ing.name), gg;
+          if (d.ps && UNITLIKE[u]) gg = d.ps * servings;
+          else gg = (d.u !== undefined ? d.u : FALLBACK.u) * amount;
+          kcal = gg * info.kcal100 / 100;
+          note = 'הנחה: ' + Math.round(gg) + ' גרם';
+        }
+      } else {
+        var d2 = defFor(ing.name), g2;
+        if (d2.ps) g2 = d2.ps * servings;
+        else g2 = d2.t !== undefined ? d2.t : FALLBACK.t;
+        kcal = g2 * info.kcal100 / 100;
+        note = g2 === 0 ? 'ללא קלוריות' : 'הנחה: ' + Math.round(g2) + ' גרם';
       }
-      res.total += kcal; res.counted++;
-      res.items.push({ name: ing.name, kcal: kcal });
+      var assumed = !!note;
+      if (fix[key] >= 0 && fix[key] !== undefined && fix[key] !== null) { kcal = Number(fix[key]); note = 'תוקן ידנית'; assumed = true; }
+      res.total += kcal;
+      res.items.push({ name: ing.name, key: key, kcal: kcal, assumed: assumed, note: note });
+      if (assumed) res.assumed.push({ name: ing.name, key: key, kcal: kcal, note: note });
     });
     return res;
   }
@@ -206,28 +253,23 @@
   function fmt(n) { return Math.round(n).toLocaleString('he-IL'); }
 
   function buildHtml(recipe, r) {
-    var servings = Number(recipe.servings) || 0;
     var override = Number(recipe.kcalOverride) || 0;
     var total = override > 0 ? override : r.total;
-    var perServing = servings > 0 ? total / servings : 0;
-    var h = '<div class="cal-box" style="margin:14px 0;padding:12px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa;">';
-    h += '<h3 class="recipe-section-title" style="margin-top:0">🔥 קלוריות (הערכה)</h3>';
+    var perServing = r.servings > 0 ? total / r.servings : 0;
+    var h = '<div class="cal-box" style="margin:14px 0;padding:14px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa;">';
+    h += '<h3 class="recipe-section-title" style="margin-top:0">🔥 קלוריות</h3>';
     if (total > 0) {
-      h += '<div style="font-size:1.05em;line-height:1.7">';
-      h += '<div>סה״כ במתכון: <strong>≈ ' + fmt(total) + ' קק״ל</strong>' + (override > 0 ? ' (הוזן ידנית)' : '') + '</div>';
-      if (servings > 0) h += '<div>למנה (' + servings + ' מנות): <strong>≈ ' + fmt(perServing) + ' קק״ל</strong></div>';
-      else h += '<div style="color:#9a3412">הזיני כמה מנות יוצאות כדי לראות קלוריות למנה.</div>';
+      h += '<div style="text-align:center;line-height:1.3">';
+      h += '<div style="font-size:2.2em;font-weight:800;color:#c2410c">≈ ' + fmt(perServing) + '</div>';
+      h += '<div style="font-size:1.05em">קק״ל <strong>למנה</strong> (' + (r.servings % 1 ? r.servings : fmt(r.servings)) + ' מנות)</div>';
+      h += '<div style="font-size:1.05em;margin-top:4px">סה״כ במתכון: <strong>≈ ' + fmt(total) + ' קק״ל</strong></div>';
       h += '</div>';
     } else {
-      h += '<div>אין עדיין מספיק נתונים לחישוב.</div>';
+      h += '<div>אין מספיק מצרכים מוכרים לחישוב.</div>';
     }
-    h += '<div style="font-size:.85em;color:#7c2d12;margin-top:6px">זו הערכה לפי טבלת ערכים ממוצעים ומצרכים לפני בישול. לא כולל שמן שנספג, תוספות לפי הטעם ומוצרים עם ערך ייחודי בתווית. ' + r.counted + ' מתוך ' + r.count + ' מצרכים נכללו.</div>';
-
-    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end">';
-    h += '<label style="flex:1;min-width:110px;font-size:.9em">מספר מנות<input type="text" inputmode="decimal" id="cal-servings" dir="ltr" value="' + (servings || '') + '" style="width:100%" /></label>';
-    h += '<label style="flex:1;min-width:140px;font-size:.9em">סה״כ קק״ל ידני (אופציונלי)<input type="text" inputmode="decimal" id="cal-override" dir="ltr" value="' + (override || '') + '" placeholder="מחליף את החישוב" style="width:100%" /></label>';
-    h += '<button type="button" id="cal-save" class="btn-primary-sm">שמירה</button>';
-    h += '</div>';
+    var nA = r.assumed.length;
+    h += '<div style="font-size:.85em;color:#7c2d12;margin-top:8px;text-align:center">' + (override > 0 ? 'הוזן ידנית. ' : 'הערכה אוטומטית. ') +
+      (nA ? 'כולל ' + nA + ' מצרכים בכמות מוערכת.' : '') + (r.servingsAssumed ? ' מספר המנות לא צוין, חושב לפי 4.' : '') + '</div>';
 
     if (r.lactose.length || r.lowLactose.length) {
       h += '<div style="margin-top:10px;font-size:.9em">';
@@ -236,40 +278,30 @@
       h += '</div>';
     }
 
-    if (r.unmatched.length) {
-      h += '<div style="margin-top:10px;font-size:.9em"><strong>לא נכללו בחישוב</strong> (אפשר להזין ערך ושיישמר):';
-      r.unmatched.forEach(function (u, i) {
-        var unit = (u.ing.unit || '').trim();
-        var perUnitOnly = (u.reason === 'unit');
-        var label = perUnitOnly
-          ? 'קק״ל ל-100 גרם'
-          : 'קק״ל ל-100 גרם';
-        h += '<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><span style="flex:1">' + esc(u.ing.name) + ' (' + esc(formatQ(u.ing)) + ')' + (perUnitOnly ? ' <em>חסר משקל ליחידה</em>' : '') + '</span>';
-        if (perUnitOnly && !/^(גרם|מ"ל|ק"ג|ליטר)$/.test(unit)) {
-          h += '<input type="text" inputmode="decimal" dir="ltr" class="cal-cu" data-i="' + i + '" data-mode="unit" placeholder="קק״ל ל' + esc(unit || 'יחידה') + ' אחת" style="width:130px" />';
-        } else {
-          h += '<input type="text" inputmode="decimal" dir="ltr" class="cal-cu" data-i="' + i + '" data-mode="100" placeholder="' + label + '" style="width:130px" />';
-        }
-        h += '</div>';
+    h += '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">איך חושב? (אופציונלי: תיקון)</summary>';
+    h += '<div style="font-size:.85em;color:#7c2d12;margin:6px 0">טבלת ערכים ממוצעים, מצרכים לפני בישול. אין צורך למלא כלום. אפשר לתקן מצרך או להזין סה״כ ידני.</div>';
+    if (nA) {
+      h += '<div style="font-size:.9em"><strong>מצרכים בכמות מוערכת:</strong>';
+      r.assumed.forEach(function (a, i) {
+        h += '<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><span style="flex:1">' + esc(a.name) + ' <em>(' + esc(a.note) + ', ≈ ' + fmt(a.kcal) + ')</em></span>' +
+          '<input type="text" inputmode="decimal" dir="ltr" class="cal-fix" data-key="' + esc(a.key) + '" placeholder="קק״ל" style="width:80px" /></div>';
       });
-      h += '<button type="button" id="cal-save-custom" class="btn-secondary" style="margin-top:8px">שמירת ערכים</button></div>';
+      h += '</div>';
     }
-    if (r.noAmount.length) h += '<div style="margin-top:8px;font-size:.85em;color:#7c2d12">ללא כמות (לא נספרו): ' + r.noAmount.map(esc).join(', ') + '</div>';
-
     if (r.items.length) {
-      h += '<details style="margin-top:10px"><summary style="cursor:pointer">פירוט לפי מצרך</summary><ul style="margin:6px 0;padding-inline-start:18px;font-size:.9em">';
+      h += '<ul style="margin:8px 0;padding-inline-start:18px;font-size:.9em">';
       r.items.slice().sort(function (a, b) { return b.kcal - a.kcal; }).forEach(function (it) {
         h += '<li>' + esc(it.name) + ': ≈ ' + fmt(it.kcal) + '</li>';
       });
-      h += '</ul></details>';
+      h += '</ul>';
     }
-    h += '</div>';
+    if (r.unknown.length) h += '<div style="font-size:.85em;color:#7c2d12">לא זוהו (לא נספרו): ' + r.unknown.map(esc).join(', ') + '</div>';
+    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end">';
+    h += '<label style="flex:1;min-width:90px;font-size:.9em">מספר מנות<input type="text" inputmode="decimal" id="cal-servings" dir="ltr" value="' + (Number(recipe.servings) || '') + '" style="width:100%" /></label>';
+    h += '<label style="flex:1;min-width:140px;font-size:.9em">סה״כ קק״ל ידני<input type="text" inputmode="decimal" id="cal-override" dir="ltr" value="' + (override || '') + '" placeholder="מחליף את החישוב" style="width:100%" /></label>';
+    h += '<button type="button" id="cal-save" class="btn-primary-sm">שמירה</button></div>';
+    h += '</details></div>';
     return h;
-  }
-
-  function formatQ(ing) {
-    var a = Number(ing.amount) || 0;
-    return ((a ? a + ' ' : '') + (ing.unit || '')).trim() || 'ללא כמות';
   }
 
   function attach(recipeId) {
@@ -286,20 +318,13 @@
       var o = parseFloat(document.getElementById('cal-override').value.replace(',', '.'));
       recipe.servings = s > 0 ? s : 0;
       recipe.kcalOverride = o > 0 ? o : 0;
-      saveAllData();
-      openRecipeModal(recipeId);
-    });
-    var sc = document.getElementById('cal-save-custom');
-    if (sc) sc.addEventListener('click', function () {
-      var custom = loadCustom();
-      body.querySelectorAll('.cal-cu').forEach(function (inp) {
+      var fix = recipe.kcalFix || {};
+      body.querySelectorAll('.cal-fix').forEach(function (inp) {
         var v = parseFloat(inp.value.replace(',', '.'));
-        if (!(v >= 0) || inp.value.trim() === '') return;
-        var u = r.unmatched[Number(inp.dataset.i)];
-        if (!u) return;
-        custom[u.key] = { kcal: v, perUnit: inp.dataset.mode === 'unit' };
+        if (inp.value.trim() !== '' && v >= 0) fix[inp.dataset.key] = v;
       });
-      saveCustom(custom);
+      recipe.kcalFix = fix;
+      saveAllData();
       openRecipeModal(recipeId);
     });
   }
