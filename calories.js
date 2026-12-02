@@ -308,7 +308,7 @@
     var recipe = recipes.find(function (r) { return r.id === recipeId; });
     var body = document.getElementById('modal-body');
     if (!recipe || !body || body.querySelector('.cal-box')) return;
-    var list = body.querySelector('.ingredients-list');
+    var list = body.querySelector('.steps-list') || body.querySelector('.ingredients-list');
     if (!list) return;
     var r = estimate(recipe);
     list.insertAdjacentHTML('afterend', buildHtml(recipe, r));
